@@ -18,6 +18,10 @@
 //    switches to a 4-byte-at-a-time word compare, aligned on the fly,
 //    once a run is known to be at least 2 bytes long, so the 8 MB
 //    long-run case skips whole words instead of walking every byte.
+//  * Length-1 runs (nearly every run in the random-bytes test) emit
+//    "1 <v>\n" inline with one capacity check, not two function
+//    calls, since that test's answer is ~5.5x its input and holds
+//    most of the entry's CPU time.
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -134,9 +138,30 @@ while (i < n) {
       }
     }
     while (j < n && data[j] === cur) j++;
+    putUint(j - i);
+    putByte(cur);
+  } else {
+    // Length-1 run (the dominant case in the random-bytes test, whose
+    // answer is ~5.5x its input): emit "1 <v>\n" inline with a single
+    // capacity check, instead of two function calls (putUint +
+    // putByte) with a check each. Same bytes out, less call overhead
+    // per run on the case that holds most of the entry's CPU time.
+    if (pos + 6 > cap) grow(6);
+    out[pos++] = 49; // '1'
+    out[pos++] = 32; // ' '
+    if (cur < 10) {
+      out[pos++] = 48 + cur;
+    } else if (cur < 100) {
+      out[pos++] = PAIRS[cur * 2];
+      out[pos++] = PAIRS[cur * 2 + 1];
+    } else {
+      out[pos++] = 48 + ((cur / 100) | 0);
+      const r = cur % 100;
+      out[pos++] = PAIRS[r * 2];
+      out[pos++] = PAIRS[r * 2 + 1];
+    }
+    out[pos++] = 10; // LF
   }
-  putUint(j - i);
-  putByte(cur);
   i = j;
 }
 
